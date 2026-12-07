@@ -2852,6 +2852,69 @@ class SyncOptimizationTests(unittest.TestCase):
             self.assertTrue(res.success)
             proj._RemoteFetch.assert_called_once()
 
+    def test_sync_network_half_incomplete_fetch_preserves_depth(self):
+        """An initialized gitdir without refs keeps shallow depth on retry."""
+        with utils_for_test.TempGitTree() as tempdir:
+            proj = self._get_project(tempdir, depth=1)
+            os.makedirs(proj.gitdir, exist_ok=True)
+            os.makedirs(proj.objdir, exist_ok=True)
+            proj._CheckDirReference = mock.MagicMock()
+            proj._UpdateHooks = mock.MagicMock()
+            proj._CheckForImmutableRevision = mock.MagicMock(return_value=False)
+            proj.bare_ref = mock.MagicMock()
+            proj.bare_ref.all = {}
+            proj._RemoteFetch = mock.MagicMock(return_value=True)
+
+            res = proj.Sync_NetworkHalf(is_new=False)
+
+            self.assertTrue(res.success)
+            proj._RemoteFetch.assert_called_once()
+            self.assertEqual(proj._RemoteFetch.call_args.kwargs["depth"], 1)
+
+    def test_sync_network_half_unshallowed_with_refs_clears_depth(self):
+        """An existing full checkout with refs is not re-shallowed on sync."""
+        with utils_for_test.TempGitTree() as tempdir:
+            proj = self._get_project(tempdir, depth=1)
+            os.makedirs(proj.gitdir, exist_ok=True)
+            os.makedirs(proj.objdir, exist_ok=True)
+            proj._CheckDirReference = mock.MagicMock()
+            proj._UpdateHooks = mock.MagicMock()
+            proj._CheckForImmutableRevision = mock.MagicMock(return_value=False)
+            proj.bare_ref = mock.MagicMock()
+            proj.bare_ref.all = {"refs/remotes/origin/main": "a" * 40}
+            proj._RemoteFetch = mock.MagicMock(return_value=True)
+
+            res = proj.Sync_NetworkHalf(is_new=False)
+
+            self.assertTrue(res.success)
+            proj._RemoteFetch.assert_called_once()
+            self.assertIsNone(proj._RemoteFetch.call_args.kwargs["depth"])
+
+    def test_sync_network_half_sharing_shallow_objdir_preserves_depth(self):
+        """A project sharing a shallow objdir keeps depth even with refs."""
+        with utils_for_test.TempGitTree() as tempdir:
+            proj = self._get_project(tempdir, depth=1)
+            os.makedirs(proj.gitdir, exist_ok=True)
+            os.makedirs(proj.objdir, exist_ok=True)
+            proj._CheckDirReference = mock.MagicMock()
+            proj._UpdateHooks = mock.MagicMock()
+            proj._CheckForImmutableRevision = mock.MagicMock(return_value=False)
+            proj.bare_ref = mock.MagicMock()
+            proj.bare_ref.all = {"refs/remotes/origin/main": "a" * 40}
+
+            other = self._create_sharing_project(tempdir, proj)
+            os.makedirs(other.gitdir, exist_ok=True)
+            with open(os.path.join(other.gitdir, "shallow"), "w") as f:
+                f.write("")
+
+            proj._RemoteFetch = mock.MagicMock(return_value=True)
+
+            res = proj.Sync_NetworkHalf(is_new=False)
+
+            self.assertTrue(res.success)
+            proj._RemoteFetch.assert_called_once()
+            self.assertEqual(proj._RemoteFetch.call_args.kwargs["depth"], 1)
+
     def test_sync_network_half_shallow_exists_skips(self):
         """Test Sync_NetworkHalf skips fetch if shallow file exists."""
         with utils_for_test.TempGitTree() as tempdir:
@@ -2897,6 +2960,8 @@ class SyncOptimizationTests(unittest.TestCase):
             proj = self._get_project(tempdir, depth=1)
             os.makedirs(proj.gitdir, exist_ok=True)
             os.makedirs(proj.objdir, exist_ok=True)
+            proj.bare_ref = mock.MagicMock()
+            proj.bare_ref.all = {"refs/remotes/origin/main": "a" * 40}
 
             other = self._create_sharing_project(
                 tempdir, proj, share_objdir=False

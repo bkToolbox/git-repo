@@ -2046,7 +2046,7 @@ class Project:
 
         # If the project has been manually unshallowed (e.g. via
         # `git fetch --unshallow`), don't re-shallow it during sync.
-        if depth and not is_new and not has_shallow:
+        if depth and self._IsManuallyUnshallowed(is_new, has_shallow):
             depth = None
 
         self._pre_fetch_revid = None
@@ -3492,6 +3492,20 @@ class Project:
         return bool(
             self.gitdir and os.path.exists(os.path.join(self.gitdir, "shallow"))
         )
+
+    def _IsManuallyUnshallowed(self, is_new: bool, has_shallow: bool) -> bool:
+        """Check whether an existing project holds an unshallowed checkout.
+
+        A failed initial shallow fetch leaves an initialized gitdir with no
+        ``shallow`` file and no refs; keep the configured depth on retry.
+        Likewise, if another project sharing the same objdir is shallow, the
+        shared object store is still depth-limited.
+        """
+        if is_new or has_shallow:
+            return False
+        if not self.bare_ref.all:
+            return False
+        return not self._SharingProjectHasShallow()
 
     def _IsShallow(self, depth: Optional[int] = None) -> bool:
         """Check if the project is shallow or sharing shallow objects."""
